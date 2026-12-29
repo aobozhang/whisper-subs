@@ -169,7 +169,6 @@ public class TranslationRouteTests
 
     [Theory]
     [InlineData("ja")]
-    [InlineData("zh")]
     [InlineData("xx")]
     public void TargetOutsideTheCatalog_IsUnsupported(string target)
     {

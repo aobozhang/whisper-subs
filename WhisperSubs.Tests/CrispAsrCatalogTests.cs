@@ -368,9 +368,10 @@ public class CrispAsrSetupServiceTests
     }
 
     [Fact]
-    public void SetupStatus_CarriesTheCanaryTargets()
+    public void SetupStatus_CarriesTheSelectableTargets()
     {
         var status = new CrispAsrSetupStatus();
-        Assert.Same(CanaryCatalog.Targets, status.Targets);
+        Assert.Same(CanaryCatalog.AllTargets, status.Targets);
+        Assert.Contains(status.Targets, t => t.Code == "zh");
     }
 }

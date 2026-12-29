@@ -41,7 +41,7 @@ namespace WhisperSubs.Controller
             if (string.IsNullOrWhiteSpace(target)) return null;
             var t = target.Trim();
             if (string.Equals(t, "en", StringComparison.OrdinalIgnoreCase)) return "en";
-            return CanaryCatalog.Targets.FirstOrDefault(c => string.Equals(c.Code, t, StringComparison.OrdinalIgnoreCase))?.Code;
+            return CanaryCatalog.AllTargets.FirstOrDefault(c => string.Equals(c.Code, t, StringComparison.OrdinalIgnoreCase))?.Code;
         }
 
         /// <summary>

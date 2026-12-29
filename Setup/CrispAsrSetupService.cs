@@ -899,6 +899,6 @@ namespace WhisperSubs.Setup
         public GpuInfo Gpu { get; set; } = new();
 
         /// <summary>The selectable translation targets, so the settings page never keeps its own copy of the list.</summary>
-        public IReadOnlyList<CanaryTarget> Targets { get; set; } = CanaryCatalog.Targets;
+        public IReadOnlyList<CanaryTarget> Targets { get; set; } = CanaryCatalog.AllTargets;
     }
 }

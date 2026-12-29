@@ -77,9 +77,9 @@ namespace WhisperSubs.Controller.Workers
         public static IReadOnlySet<string> Set(params string[] codes)
             => new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>True when <paramref name="code"/> is "en" or a Canary target.</summary>
+        /// <summary>True when <paramref name="code"/> is "en", a Canary target or a worker-only target.</summary>
         public static bool IsValidTarget(string? code)
-            => string.Equals(code?.Trim(), "en", StringComparison.OrdinalIgnoreCase) || CanaryCatalog.IsTarget(code);
+            => string.Equals(code?.Trim(), "en", StringComparison.OrdinalIgnoreCase) || CanaryCatalog.IsWorkerTarget(code);
 
         /// <summary>
         /// Splits the config page's comma-separated field into trimmed, lower-case, de-duplicated codes in
@@ -122,7 +122,9 @@ namespace WhisperSubs.Controller.Workers
             {
                 var code = (raw ?? "").Trim().ToLowerInvariant();
                 if (!IsValidTarget(code)) continue;
-                if (code != "en" && !crisp) continue;
+                // An OpenAI-dialect worker serves Canary targets only through the fork's target_language
+                // field for worker-only targets; other non-English codes still need the CrispASR dialect.
+                if (code != "en" && !crisp && !CanaryCatalog.IsWorkerOnlyTarget(code)) continue;
                 set.Add(code);
             }
             return set;

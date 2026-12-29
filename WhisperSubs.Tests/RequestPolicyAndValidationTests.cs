@@ -70,7 +70,9 @@ public class TranslationTargetValidationTests
     [InlineData("en", "en")]
     [InlineData("EN", "en")]
     [InlineData("uk", "uk")]
-    public void NormalizeTranslationTarget_AcceptsEnglishAndCanaryTargets(string input, string expected)
+    [InlineData("zh", "zh")]
+    [InlineData(" ZH ", "zh")]
+    public void NormalizeTranslationTarget_AcceptsEnglishAndCatalogTargets(string input, string expected)
         => Assert.Equal(expected, RequestValidation.NormalizeTranslationTarget(input));
 
     [Theory]
@@ -78,7 +80,7 @@ public class TranslationTargetValidationTests
     [InlineData("")]
     [InlineData("auto")]
     [InlineData("eng")]
-    [InlineData("zh")]
+    [InlineData("ja")]
     [InlineData("xx")]
     [InlineData("../es")]
     [InlineData("es/")]
@@ -107,12 +109,13 @@ public class TranslationTargetValidationTests
         => Assert.Equal(expected, RequestValidation.IsTranslationLanguageAllowed(language));
 
     [Fact]
-    public void RequestableTargets_EnglishFirst_ThenTheCanaryList_EveryCodeAccepted()
+    public void RequestableTargets_EnglishFirst_ThenEveryTarget_EveryCodeAccepted()
     {
         var list = CanaryCatalog.RequestableTargets;
-        Assert.Equal(25, list.Count);
+        Assert.Equal(26, list.Count);
         Assert.Equal("en", list[0].Code);
-        Assert.Equal(CanaryCatalog.Targets.Select(t => t.Code), list.Skip(1).Select(t => t.Code));
+        Assert.Equal(CanaryCatalog.AllTargets.Select(t => t.Code), list.Skip(1).Select(t => t.Code));
+        Assert.Contains("zh", list.Select(t => t.Code));
         Assert.All(list, t => Assert.Equal(t.Code, RequestValidation.NormalizeTranslationTarget(t.Code)));
     }
 }

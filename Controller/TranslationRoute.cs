@@ -14,6 +14,12 @@ namespace WhisperSubs.Controller
         Canary,
 
         /// <summary>
+        /// An OpenAI-dialect worker that accepts a <c>target_language</c> form field (the whisper-server
+        /// fork with LLM translation), used for worker-only targets such as Chinese.
+        /// </summary>
+        WorkerTarget,
+
+        /// <summary>
         /// The audio is not English (or its language is unknown). A Canary target can only be made from
         /// English audio, so the target is skipped with an Information log line: no error, no file. This is
         /// the normal case for most of a library, not a fault.
@@ -94,10 +100,11 @@ namespace WhisperSubs.Controller
                 return new(TranslationEngine.Whisper, "English subtitles come from Whisper's translate task.");
             }
 
-            if (!CanaryCatalog.IsTarget(target))
+            var workerOnly = CanaryCatalog.IsWorkerOnlyTarget(target);
+            if (!CanaryCatalog.IsTarget(target) && !workerOnly)
             {
                 return new(TranslationEngine.Unsupported,
-                    $"'{target}' is not a language this plugin can translate into. Supported targets are English and the Canary list on the settings page.");
+                    $"'{target}' is not a language this plugin can translate into. Supported targets are English and the translation targets on the settings page.");
             }
 
             if (source.Length == 0 || string.Equals(source, "auto", StringComparison.OrdinalIgnoreCase))
@@ -114,6 +121,11 @@ namespace WhisperSubs.Controller
 
             if (!canaryAvailable)
             {
+                if (workerOnly)
+                {
+                    return new(TranslationEngine.EngineMissing,
+                        $"A '{target}' subtitle needs a worker row that lists '{target}' under Translation targets.");
+                }
                 return new(TranslationEngine.EngineMissing, localCanary switch
                 {
                     LocalCanaryState.LocalWorkerOff =>
@@ -129,7 +141,9 @@ namespace WhisperSubs.Controller
                 });
             }
 
-            return new(TranslationEngine.Canary, $"English audio translated into '{target}' by Canary.");
+            return workerOnly
+                ? new(TranslationEngine.WorkerTarget, $"English audio translated into '{target}' by a remote worker.")
+                : new(TranslationEngine.Canary, $"English audio translated into '{target}' by Canary.");
         }
 
         /// <summary>

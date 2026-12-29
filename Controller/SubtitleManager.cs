@@ -1447,7 +1447,7 @@ namespace WhisperSubs.Controller
                             englishAudioPath = tempAudioPath;
                         }
 
-                        _logger.LogInformation("Generating {Target} translation for {ItemName} with Canary on {Worker}", plan.Target, item.Name, engine.WorkerName);
+                        _logger.LogInformation("Generating {Target} translation for {ItemName} on {Worker}", plan.Target, item.Name, engine.WorkerName);
                         SubtitleQueueService.Instance.ReportPhase($"Translating to {plan.Target}");
                         var srtContent = await engine.Provider.TranscribeAsync(englishAudioPath, "en", cancellationToken, translate: true, targetLanguage: plan.Target);
                         // The shared process runner returns a partial SRT on cancel, because whisper-cli's
@@ -1458,7 +1458,7 @@ namespace WhisperSubs.Controller
                         cancellationToken.ThrowIfCancellationRequested();
                         if (WhisperProvider.CountSrtEntries(srtContent) == 0)
                         {
-                            throw new InvalidOperationException($"Canary produced no subtitle cues for '{plan.Target}'.");
+                            throw new InvalidOperationException($"The translation worker returned no subtitle cues for '{plan.Target}'.");
                         }
                         srtContent = await ApplyTimingCorrectionsAsync(
                             srtContent,
@@ -1672,7 +1672,7 @@ namespace WhisperSubs.Controller
         internal static GenerationOutcome? PlannedOutcome(TranslationTargetPlan plan)
         {
             if (plan.SkipReason != null) return GenerationOutcome.Skipped;
-            return plan.Route.Engine == TranslationEngine.Canary ? null : GenerationOutcome.Failed;
+            return plan.Route.Engine is TranslationEngine.Canary or TranslationEngine.WorkerTarget ? null : GenerationOutcome.Failed;
         }
 
         /// <summary>The per-item error for a target that cannot be produced. Pure.</summary>

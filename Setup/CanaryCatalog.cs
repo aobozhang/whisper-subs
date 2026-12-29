@@ -76,16 +76,39 @@ namespace WhisperSubs.Setup
         };
 
         /// <summary>
-        /// Every language a title can be translated into on request: English (Whisper) first, then the 24
-        /// Canary targets. The one list the item page offers, so it never shows a code the server refuses.
+        /// Extra translation targets served only by remote OpenAI-dialect workers, never by the local
+        /// Canary engine. The whisper-server fork accepts a <c>target_language</c> form field and
+        /// translates the transcript through its LLM backend, so Chinese is requestable through a
+        /// worker row that lists it.
+        /// </summary>
+        public static readonly IReadOnlyList<CanaryTarget> WorkerOnlyTargets = new[]
+        {
+            new CanaryTarget("zh", "Chinese"),
+        };
+
+        /// <summary>Every non-English translation target a worker may declare: Canary targets plus worker-only targets.</summary>
+        public static readonly IReadOnlyList<CanaryTarget> AllTargets = Targets.Concat(WorkerOnlyTargets).ToArray();
+
+        /// <summary>
+        /// Every language a title can be translated into on request: English (Whisper) first, then every
+        /// Canary target and worker-only target. The one list the item page offers, so it never shows a
+        /// code the server refuses.
         /// </summary>
         public static readonly IReadOnlyList<CanaryTarget> RequestableTargets =
-            new[] { new CanaryTarget("en", "English") }.Concat(Targets).ToArray();
+            new[] { new CanaryTarget("en", "English") }.Concat(AllTargets).ToArray();
 
         /// <summary>True when <paramref name="code"/> is one of <see cref="Targets"/> (case-insensitive).</summary>
         public static bool IsTarget(string? code)
             => !string.IsNullOrWhiteSpace(code)
                && Targets.Any(t => string.Equals(t.Code, code.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>True when <paramref name="code"/> is one of <see cref="WorkerOnlyTargets"/> (case-insensitive).</summary>
+        public static bool IsWorkerOnlyTarget(string? code)
+            => !string.IsNullOrWhiteSpace(code)
+               && WorkerOnlyTargets.Any(t => string.Equals(t.Code, code.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>True when any worker may serve <paramref name="code"/>: a Canary target or a worker-only target.</summary>
+        public static bool IsWorkerTarget(string? code) => IsTarget(code) || IsWorkerOnlyTarget(code);
     }
 
     /// <summary>One language Canary can translate English speech into.</summary>

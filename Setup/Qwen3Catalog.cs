@@ -100,7 +100,7 @@ namespace WhisperSubs.Setup
         public static bool AlignerSupports(string? language)
         {
             var code = (language ?? "").Trim().ToLowerInvariant();
-            return code.Length > 0 && CanaryCatalog.RequestableTargets.Any(t => t.Code == code);
+            return code.Length > 0 && (code == "en" || CanaryCatalog.IsTarget(code));
         }
     }
 

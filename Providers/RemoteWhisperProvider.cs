@@ -17,6 +17,7 @@ using WhisperSubs.Controller;
 using WhisperSubs.Controller.Workers;
 
 using WhisperSubs.Configuration;
+using WhisperSubs.Setup;
 
 namespace WhisperSubs.Providers
 {
@@ -226,7 +227,8 @@ namespace WhisperSubs.Providers
             {
                 throw new NotSupportedException("A Qwen3-ASR or akou server only transcribes; it is never given a translation.");
             }
-            if (_dialect != WorkerDialect.CrispAsr)
+            if (_dialect != WorkerDialect.CrispAsr
+                && !(_dialect == WorkerDialect.OpenAi && CanaryCatalog.IsWorkerOnlyTarget(targetLanguage)))
             {
                 WhisperProvider.EnsureEnglishTarget(targetLanguage, Name);
             }
@@ -506,6 +508,14 @@ namespace WhisperSubs.Providers
 
             if (!crisp)
             {
+                if (canaryTarget != null)
+                {
+                    // Worker-only target on the fork's whisper-server: transcribe the source audio and
+                    // let the worker translate the transcript into the requested language.
+                    if (knownLanguage) fields.Add(("language", language!));
+                    fields.Add(("target_language", canaryTarget));
+                    return ("/v1/audio/transcriptions", fields);
+                }
                 if (!translate && knownLanguage) fields.Add(("language", language!));
                 return (translate ? "/v1/audio/translations" : "/v1/audio/transcriptions", fields);
             }

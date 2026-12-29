@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using WhisperSubs.Configuration;
+using WhisperSubs.Setup;
 
 namespace WhisperSubs.Controller.Workers
 {
@@ -49,10 +50,12 @@ namespace WhisperSubs.Controller.Workers
                     .Where(t => !WorkerTargets.IsValidTarget(t))
                     .ToList();
                 if (invalid.Count > 0)
-                    return (false, $"Unknown translation target(s): {string.Join(", ", invalid.Select(t => t.Length == 0 ? "(blank)" : t))}. Use en and the Canary codes listed under Translation.");
+                    return (false, $"Unknown translation target(s): {string.Join(", ", invalid.Select(t => t.Length == 0 ? "(blank)" : t))}. Use en and the target codes listed under Translation.");
                 if (WorkerDialect.Normalize(worker.Dialect) != WorkerDialect.CrispAsr
-                    && worker.TranslateTargets.Any(t => !string.Equals((t ?? "").Trim(), "en", StringComparison.OrdinalIgnoreCase)))
-                    return (false, "Only a CrispASR server can translate into languages other than en. Set the dialect to CrispASR or keep only en.");
+                    && worker.TranslateTargets.Any(t =>
+                        !string.Equals((t ?? "").Trim(), "en", StringComparison.OrdinalIgnoreCase)
+                        && !CanaryCatalog.IsWorkerOnlyTarget(t)))
+                    return (false, "Only a CrispASR server can translate into languages other than en. Set the dialect to CrispASR or keep only en (and worker-only targets such as zh).");
             }
             return (true, null);
         }
