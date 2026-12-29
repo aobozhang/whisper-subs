@@ -15,6 +15,118 @@
 
 <p align="center"><img src="docs/images/screenshots/playback.jpg" alt="Tears of Steel playing in Jellyfin with the subtitle track WhisperSubs made from its audio" width="880"></p>
 
+> **This repository is a fork of [GeiserX/whisper-subs](https://github.com/GeiserX/whisper-subs)**
+> ([GPL-3.0-or-later](LICENSE)). The upstream README content below is kept for reference; the
+> fork changes and how to deploy them are described here first. Full change list:
+> [FORK.md](FORK.md).
+>
+> **What this fork adds:** a worker-only **Chinese (`zh`)** translation target for
+> OpenAI-compatible remote workers (sent as a `target_language=zh` form field), so Jellyfin can
+> get Chinese subtitles from a transcription service you host. It pairs with
+> [tinyasr-server](https://github.com/aobozhang/tinyasr-server): a Rust TinyASR
+> OpenAI-compatible server (37 language packs / 94 language codes, downloaded on demand) that
+> translates subtitle cues through an LLM (DeepSeek by default). Verified to load on Jellyfin
+> 12.4.0; release assets include `meta.json` (`targetAbi 12.4.0.0`).
+
+## Fork quick start
+
+### 1. Run the companion server (tinyasr-server)
+
+```bash
+# On the Docker host, e.g. 192.168.x.x — exposes 12017/tcp
+git clone https://github.com/aobozhang/tinyasr-server.git
+cd tinyasr-server
+cp .env.example .env    # set WHISPER_API_KEY and WHISPER_TRANSLATE_API_KEY (DeepSeek)
+docker compose up -d --build
+curl -s http://<host>:12017/health    # {"status":"ok"}
+```
+
+`tinyasr-server` supports `GET /v1/health`, `GET /v1/models`, `GET /v1/languages`,
+`POST /v1/audio/transcriptions` (`file`, `model`, `language`, `response_format` (`json`/`text`/
+`srt`/`vtt`/`verbose_json`), `target_language`) and `POST /v1/audio/translations` (always to
+English). English/Russian/Ukrainian/Japanese/Korean packs are pre-seeded in its Docker bundle;
+other languages download once on first use.
+
+### 2. Install this plugin (Jellyfin 12.4+)
+
+**Option A — Jellyfin plugin repository (recommended):**
+
+1. Jellyfin **Dashboard → Plugins → Manage Repositories**, add:
+   ```
+   https://raw.githubusercontent.com/aobozhang/whisper-subs/main/jellyfin-repo/manifest.json
+   ```
+2. **Catalog → WhisperSubs → Install**, then restart Jellyfin. The log shows
+   `Loaded plugin: "WhisperSubs" "4.19.0.0"`.
+
+**Option B — manual install:**
+
+1. Download `WhisperSubs-4.19.0.0-zh.1.zip` from the
+   [release page](https://github.com/aobozhang/whisper-subs/releases/tag/v4.19.0.0-zh.1).
+2. Extract `WhisperSubs.dll` and `meta.json` into `<jellyfin config>/plugins/WhisperSubs/`
+   (Docker: `/config/plugins/WhisperSubs/`; Linux package: `/var/lib/jellyfin/plugins/WhisperSubs/`).
+3. Restart Jellyfin.
+
+### 3. Configure WhisperSubs (Dashboard → Plugins → WhisperSubs)
+
+**Worker Pool**
+- Turn **Also use this server as a worker** off (the Jellyfin host does not transcribe).
+- Add one worker row:
+  - **Endpoint URL**: `http://<host>:12017` — base URL only, **no `/v1` suffix**
+  - **API key**: the server's `WHISPER_API_KEY`
+  - **Model**: `tinyasr-fast` (or `tinyasr` for the slower higher-quality beam)
+  - **Max concurrency**: `1` · **Cost weight**: `0` · **Max upload size (MB)**: `0`
+  - **Upload format**: `WAV` (the server decodes WAV natively; FLAC/Opus need the server's
+    Docker image built with `--build-arg WITH_FFMPEG=1`)
+  - **Dialect**: `OpenAI-compatible`
+  - **Translation targets**: `en, zh` — `en` is required so the plugin knows the pool can
+    translate; `zh` is the fork's worker-only target
+- Press **Test**; expect `Reachable, auth OK, transcription verified`.
+
+**Automation**
+- Enable **Enable Auto-Generation** and select the **Libraries** to sweep.
+- Turn **Skip media that already has subtitles** off: with it on, a title that already has an
+  English (or any) subtitle is skipped entirely and never gets a Chinese one.
+- Enable **Also create an English subtitle when a title has none** (required for the extra
+  translation targets to run in the nightly sweep; English-audio titles skip the English pass).
+- Under **Translation → More target languages (experimental)**, tick **Chinese (zh)**.
+- Set the schedule: **Dashboard → Scheduled Tasks → *WhisperSubs: Generate Subtitles*** (e.g.
+  daily at 03:00).
+
+For English audio the sweep writes `Movie.en.WhisperSubs.srt` and
+`Movie.zh.WhisperSubs.translated.srt` next to the media file; Jellyfin picks both up on the
+refresh that follows.
+
+### How the Chinese pass works
+
+1. Original subtitle: `POST /v1/audio/transcriptions` with `model`, `response_format=srt`,
+   `language=<source>`.
+2. Chinese subtitle: the same endpoint with `language=<source>` and **`target_language=zh`**;
+   `tinyasr-server` transcribes the audio and translates the cues through its LLM, keeping the
+   original timings.
+3. Unchanged upstream rules: a non-English target still requires English audio (tagged `en`, or
+   an untagged audio probe that returns `en`); Canary-only targets (`nl`, `de`, …) are still
+   rejected on `OpenAI-compatible` rows; English translation still uses
+   `POST /v1/audio/translations` (tinyasr-server also implements it for any language, and skips
+   the LLM when the audio is already English).
+
+### Build and test from source
+
+Requires .NET 9 SDK:
+
+```bash
+dotnet build -c Release WhisperSubs.csproj
+dotnet test WhisperSubs.Tests/WhisperSubs.Tests.csproj   # 2734 tests, incl. WorkerOnlyTargetTests
+```
+
+Built and verified against Jellyfin 12.4.0 (`jellyfin/jellyfin:12.4`): assembly load, plugin
+registration, client-script injection and the scheduled task all start cleanly.
+
+---
+
+## Upstream WhisperSubs
+
+*(Original upstream README follows. Upstream project: <https://github.com/GeiserX/whisper-subs>.)*
+
 ## Features
 
 - A title with no subtitles gets one in the language of its audio, saved next to the file as `Movie.es.WhisperSubs.srt`, and the title is refreshed at once so the player offers the track right away.
@@ -87,3 +199,7 @@ If you are clearing a large subtitle backlog or hosting Jellyfin, these tools an
 ## License
 
 [GPL-3.0-or-later](LICENSE). Supported by yskaa001.
+
+This fork keeps the upstream license and attribution. All fork modifications (worker-only `zh`
+translation target, `target_language` request field, Jellyfin 12.4 packaging) are released under
+the same GPL-3.0-or-later license; see [FORK.md](FORK.md).
