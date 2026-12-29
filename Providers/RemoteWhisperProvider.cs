@@ -1142,7 +1142,7 @@ namespace WhisperSubs.Providers
         }
 
         /// <summary>Two or three ASCII letters: an ISO 639 code, never "auto" or an unmapped name.</summary>
-        private static bool IsLanguageCode(string language)
+        internal static bool IsLanguageCode(string language)
             => language.Length is 2 or 3 && language.All(c => c is >= 'a' and <= 'z');
 
         private static string? ReadString(JsonElement root, string propertyName)

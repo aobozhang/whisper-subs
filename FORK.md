@@ -21,6 +21,13 @@ This fork adds a "worker-only" target list (`Setup/CanaryCatalog.cs`) containing
   audio source is still required (same rule as the Canary targets).
 - Canary-only targets (`nl`, `de`, …) on an OpenAI-dialect row are still rejected, and the local
   Canary / Qwen3 aligner behaviour is unchanged.
+- **Language detection without local Whisper:** for titles with no usable audio-language tag the
+  plugin now asks the active engine (an OpenAI-compatible worker's `verbose_json` reply, or
+  local Whisper when that is what runs) before naming the original subtitle, instead of leaving
+  the language as `auto`. `ResolveLanguagesForItemAsync` in `SubtitleManager` reuses the
+  translation probe result, so detection runs once per item.
+- The settings page has a Chinese quick-start guide (fork-only) at the top covering the akou
+  panel warning, worker row fields, automation switches and the `zh` target.
 
 The companion server that understands `target_language` and translates through an LLM
 (DeepSeek by default) is <https://github.com/aobozhang/tinyasr-server>.
@@ -39,8 +46,8 @@ dotnet build -c Release WhisperSubs.csproj
 dotnet test WhisperSubs.Tests/WhisperSubs.Tests.csproj
 ```
 
-2734 tests pass (8 new in `WhisperSubs.Tests/WorkerOnlyTargetTests.cs`). The built
-`WhisperSubs.dll` (4.19.0.0) loads in Jellyfin 12.4.0 with a folder `meta.json` carrying
+All tests pass (8 new in `WhisperSubs.Tests/WorkerOnlyTargetTests.cs`). The built
+`WhisperSubs.dll` (4.19.1.0) loads in Jellyfin 12.4.0 with a folder `meta.json` carrying
 `targetAbi: 12.4.0.0`.
 
 ## License

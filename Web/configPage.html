@@ -9,6 +9,42 @@
             <div class="content-primary">
                 <h1>WhisperSubs</h1>
 
+                <!-- Quick setup guide for the tinyasr-server fork -->
+                <details id="tinyasrGuide" open style="background:rgba(0,0,0,0.15); border-radius:6px; padding:1em; margin-bottom:1.5em;">
+                    <summary style="cursor:pointer; font-weight:600; font-size:1.1em;">快速指引：用 tinyasr-server 自动生成原文 + 中文字幕（无需本机 Whisper）</summary>
+                    <div style="margin-top:0.75em; line-height:1.6;">
+                        <p style="margin:0 0 0.5em;">适用：在另一台机器或 Docker 跑一个 OpenAI 兼容的 <code>tinyasr-server</code>（默认端口 <code>12017</code>），负责转写、语种识别和 LLM 翻译（默认 DeepSeek）。Jellyfin 本机不需要安装 whisper-cli / 模型。以下为必须修改的配置与开关：</p>
+                        <ol style="margin:0 0 0.5em 1.2em; padding:0;">
+                            <li><strong>忽略最上面的 “Connect an akou server” 面板</strong>：那是 akou / Qwen3-ASR 专用；用 tinyasr-server 时 URL 和 Key 都留空，不要点它的 Save。</li>
+                            <li>展开 <strong>Worker Pool (Optional / Advanced)</strong> → 点 <strong>+ Add worker</strong>，按下面填：
+                                <ul style="margin:0.25em 0 0.25em 1.2em; padding:0;">
+                                    <li><strong>Endpoint URL</strong>：<code>http://&lt;服务器IP&gt;:12017</code>（只填 base，<strong>不要带 <code>/v1</code></strong>）</li>
+                                    <li><strong>API key</strong>：tinyasr-server 的 <code>WHISPER_API_KEY</code></li>
+                                    <li><strong>Model</strong>：<code>tinyasr</code>（质量档，推荐）或 <code>tinyasr-fast</code>（更快）</li>
+                                    <li><strong>Max concurrency</strong>：<code>1</code>；<strong>Cost weight</strong>：<code>0</code>；<strong>Upload format</strong>：<code>WAV</code></li>
+                                    <li><strong>Dialect</strong>：<code>OpenAI-compatible</code></li>
+                                    <li><strong>Translation targets</strong>：<code>en, zh</code>（其中 <code>zh</code> 表示让 worker 用 <code>target_language=zh</code> 生成中文字幕）</li>
+                                    <li><strong>Enabled</strong>：勾选。点这一行的 <strong>Test</strong>：提示 “Endpoint is reachable and accepted the audio, but the silent probe produced no cues” 即为通过（静音探针没有字幕是正常的）。</li>
+                                </ul>
+                            </li>
+                            <li><strong>取消勾选 “Also use this server as a worker”</strong>：Jellyfin 不再跑本机 whisper。没有语言标签的音频，语种检测也会发到该 worker（tinyasr-server 自动识别）；无需安装 “Transcribe on this server instead” 里的任何东西。</li>
+                            <li><strong>自动生成与翻译开关</strong>（页面下方）：
+                                <ul style="margin:0.25em 0 0.25em 1.2em; padding:0;">
+                                    <li>勾选 <strong>Enable automatic generation</strong>：对应 Jellyfin 计划任务 <code>Generate Subtitles</code>，默认每天 02:00 以及服务启动时运行。</li>
+                                    <li>Media libraries：全部不勾 = 全部媒体库；建议只勾需要处理的库，避免音乐/其他库被扫描。</li>
+                                    <li><strong>取消勾选 “Skip media that already has subtitles”</strong>：否则已有字幕的条目会被整条跳过，拿不到中文字幕。</li>
+                                    <li>保持 <strong>Generate original language subtitles</strong> 勾选（生成原文语种字幕）。</li>
+                                    <li><strong>勾选 “Also create an English subtitle when a title has none”</strong>：下方的 “More target languages” 翻译目标依赖这个开关。</li>
+                                    <li>在 <strong>More target languages (experimental)</strong> 勾选 <strong>Chinese (zh)</strong>。</li>
+                                    <li>Subtitle mode 保持 <strong>Full</strong>。</li>
+                                </ul>
+                            </li>
+                            <li><strong>保存后的效果</strong>：英文音频 → 原文 <code>&lt;片名&gt;.en.WhisperSubs.srt</code>，翻译 <code>&lt;片名&gt;.zh.WhisperSubs.translated.srt</code>（翻译任务带 <code>target_language=zh</code> 再调一次 worker，由 tinyasr-server 转写并调用 LLM 翻译）。非英文音频 → 原文语种字幕 + 英文翻译 <code>&lt;片名&gt;.en.WhisperSubs.translated.srt</code>；中文字幕目前只支持英文音频源（上游路由规则）。翻译质量取决于 tinyasr-server 的 <code>WHISPER_TRANSLATE_*</code>（默认 DeepSeek）。</li>
+                            <li><strong>触发方式</strong>：保存后等夜间任务，或在 Jellyfin 计划任务里手动运行 <code>Generate Subtitles</code>，或调用 API <code>POST /Plugins/WhisperSubs/RunTask</code>（整库扫描）/ <code>POST /Plugins/WhisperSubs/Items/{itemId}/Generate</code>（单条）。条目详情页的 Generate / Translate into… 按钮依赖向 <code>web/index.html</code> 注入脚本：若日志提示 index.html 不可写，可装 File Transformation 插件或让 index.html 可写；不影响定时任务和 API。</li>
+                        </ol>
+                    </div>
+                </details>
+
                 <!-- akou: the default way to transcribe -->
                 <div id="akouConnectPanel" style="background:rgba(0,0,0,0.15); border-radius:6px; padding:1em; margin-bottom:1.5em;">
                     <div style="display:flex; align-items:baseline; gap:0.8em; margin-bottom:0.5em;">

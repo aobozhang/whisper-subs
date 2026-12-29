@@ -236,7 +236,8 @@ namespace WhisperSubs.Controller
             var mediaPath = ResolveMediaPath(item);
             if (mediaPath == null) return false;
 
-            var languages = await ResolveLanguagesAsync(mediaPath, language, cancellationToken);
+            var probe = new AudioLanguageProbe();
+            var languages = await ResolveLanguagesForItemAsync(item, provider, mediaPath, language, probe, cancellationToken);
 
             // Snapshot config once so every gate in this run sees a consistent view, then resolve
             // which passes apply via the pure helper (mode + toggles + force). The config-default
@@ -303,7 +304,6 @@ namespace WhisperSubs.Controller
             {
                 // English first, exactly as before. Its language probe (if it ran) is kept so the
                 // extra targets below reuse it instead of detecting the language a second time.
-                var probe = new AudioLanguageProbe();
                 var (outcome, error) = await GenerateTranslatedSubtitleAsync(item, provider, mediaPath, languages, force, probe, cancellationToken);
                 Record(outcome, error);
 
@@ -358,8 +358,8 @@ namespace WhisperSubs.Controller
                 ?? throw new TranslationNotPossibleException($"The media file for \"{item.Name}\" was not found.");
 
             // From the audio, never the language setting.
-            var languages = await ResolveLanguagesAsync(mediaPath, "auto", cancellationToken);
             var probe = new AudioLanguageProbe();
+            var languages = await ResolveLanguagesForItemAsync(item, provider, mediaPath, "auto", probe, cancellationToken);
             (GenerationOutcome Outcome, Exception? Error) result;
             if (string.Equals(target, "en", StringComparison.OrdinalIgnoreCase))
             {
@@ -1267,6 +1267,36 @@ namespace WhisperSubs.Controller
         {
             public bool Ran { get; set; }
             public (string Language, float Probability)? Result { get; set; }
+        }
+
+        /// <summary>
+        /// Resolves audio languages from FFprobe tags; when a title has none, lets the active engine
+        /// (a remote worker, or local Whisper) name the language once and reuses that result in the
+        /// later translation probe. A failed probe keeps "auto" so the transcribe request still goes out.
+        /// </summary>
+        [ExcludeFromCodeCoverage(Justification = "Spawns FFmpeg + whisper/remote detection")]
+        private async Task<List<string>> ResolveLanguagesForItemAsync(
+            BaseItem item, ISubtitleProvider provider, string mediaPath, string language,
+            AudioLanguageProbe probe, CancellationToken cancellationToken)
+        {
+            var languages = await ResolveLanguagesAsync(mediaPath, language, cancellationToken);
+            if (languages.Count != 1 || !string.Equals(languages[0], "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return languages;
+            }
+
+            _logger.LogInformation("No audio language tags for {ItemName}; detecting language with {Provider}", item.Name, provider.Name);
+            var detected = await ProbeAudioLanguageOnceAsync(probe, item, provider, mediaPath, cancellationToken);
+            if (detected is { } result
+                && result.Probability > 0
+                && RemoteWhisperProvider.IsLanguageCode(result.Language))
+            {
+                _logger.LogInformation("Detected language {Language} (p={Probability:F3}) for {ItemName}", result.Language, result.Probability, item.Name);
+                return new List<string> { result.Language };
+            }
+
+            _logger.LogWarning("Language detection for {ItemName} gave no usable result; letting the transcription engine auto-detect", item.Name);
+            return languages;
         }
 
         /// <summary>

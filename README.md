@@ -20,13 +20,20 @@
 > fork changes and how to deploy them are described here first. Full change list:
 > [FORK.md](FORK.md).
 >
-> **What this fork adds:** a worker-only **Chinese (`zh`)** translation target for
-> OpenAI-compatible remote workers (sent as a `target_language=zh` form field), so Jellyfin can
-> get Chinese subtitles from a transcription service you host. It pairs with
-> [tinyasr-server](https://github.com/aobozhang/tinyasr-server): a Rust TinyASR
+> **What this fork adds:**
+> - a worker-only **Chinese (`zh`)** translation target for OpenAI-compatible remote workers
+>   (sent as a `target_language=zh` form field), so Jellyfin can get Chinese subtitles from a
+>   transcription service you host;
+> - **language detection for untagged audio through the configured OpenAI-compatible worker**
+>   (the worker answers `verbose_json` with `language`), so no local `whisper-cli` or Whisper
+>   model is needed on the Jellyfin host at all;
+> - a Chinese quick-start guide at the top of the plugin settings page.
+>
+> It pairs with [tinyasr-server](https://github.com/aobozhang/tinyasr-server): a Rust TinyASR
 > OpenAI-compatible server (37 language packs / 94 language codes, downloaded on demand) that
-> translates subtitle cues through an LLM (DeepSeek by default). Verified to load on Jellyfin
-> 12.4.0; release assets include `meta.json` (`targetAbi 12.4.0.0`).
+> transcribes, auto-detects and translates subtitle cues through an LLM (DeepSeek by default).
+> Verified to load on Jellyfin 12.4.0; release assets include `meta.json` (`targetAbi
+> 12.4.0.0`).
 
 ## Fork quick start
 
@@ -56,31 +63,37 @@ other languages download once on first use.
    https://raw.githubusercontent.com/aobozhang/whisper-subs/main/jellyfin-repo/manifest.json
    ```
 2. **Catalog → WhisperSubs → Install**, then restart Jellyfin. The log shows
-   `Loaded plugin: "WhisperSubs" "4.19.0.0"`.
+   `Loaded plugin: "WhisperSubs" "4.19.1.0"`.
 
 **Option B — manual install:**
 
-1. Download `WhisperSubs-4.19.0.0-zh.1.zip` from the
-   [release page](https://github.com/aobozhang/whisper-subs/releases/tag/v4.19.0.0-zh.1).
+1. Download `WhisperSubs-4.19.1.0-zh.2.zip` from the
+   [release page](https://github.com/aobozhang/whisper-subs/releases/tag/v4.19.1.0-zh.2).
 2. Extract `WhisperSubs.dll` and `meta.json` into `<jellyfin config>/plugins/WhisperSubs/`
    (Docker: `/config/plugins/WhisperSubs/`; Linux package: `/var/lib/jellyfin/plugins/WhisperSubs/`).
 3. Restart Jellyfin.
 
 ### 3. Configure WhisperSubs (Dashboard → Plugins → WhisperSubs)
 
+The settings page also shows this checklist in Chinese under **快速指引：用 tinyasr-server 自动生成原文 + 中文字幕**.
+**Leave the “Connect an akou server” panel at the top blank** — it is for akou/Qwen3-ASR servers only.
+
 **Worker Pool**
-- Turn **Also use this server as a worker** off (the Jellyfin host does not transcribe).
+- Turn **Also use this server as a worker** off (the Jellyfin host does not transcribe or detect
+  languages; untagged audio is detected through this worker's `verbose_json` reply). Leave the
+  whole “Transcribe on this server instead” section unconfigured.
 - Add one worker row:
   - **Endpoint URL**: `http://<host>:12017` — base URL only, **no `/v1` suffix**
   - **API key**: the server's `WHISPER_API_KEY`
-  - **Model**: `tinyasr-fast` (or `tinyasr` for the slower higher-quality beam)
+  - **Model**: `tinyasr` (higher-quality beam) or `tinyasr-fast` (faster)
   - **Max concurrency**: `1` · **Cost weight**: `0` · **Max upload size (MB)**: `0`
   - **Upload format**: `WAV` (the server decodes WAV natively; FLAC/Opus need the server's
     Docker image built with `--build-arg WITH_FFMPEG=1`)
   - **Dialect**: `OpenAI-compatible`
   - **Translation targets**: `en, zh` — `en` is required so the plugin knows the pool can
     translate; `zh` is the fork's worker-only target
-- Press **Test**; expect `Reachable, auth OK, transcription verified`.
+- Press **Test**; expect `Endpoint is reachable and accepted the audio, but the silent probe
+  produced no cues` — that is a pass (the probe is silence, so there are no cues).
 
 **Automation**
 - Enable **Enable Auto-Generation** and select the **Libraries** to sweep.
@@ -89,8 +102,8 @@ other languages download once on first use.
 - Enable **Also create an English subtitle when a title has none** (required for the extra
   translation targets to run in the nightly sweep; English-audio titles skip the English pass).
 - Under **Translation → More target languages (experimental)**, tick **Chinese (zh)**.
-- Set the schedule: **Dashboard → Scheduled Tasks → *WhisperSubs: Generate Subtitles*** (e.g.
-  daily at 03:00).
+- Set the schedule: **Dashboard → Scheduled Tasks → *WhisperSubs: Generate Subtitles*** (ships
+  with a daily 02:00 trigger plus a startup trigger; adjust to taste, e.g. daily at 03:00).
 
 For English audio the sweep writes `Movie.en.WhisperSubs.srt` and
 `Movie.zh.WhisperSubs.translated.srt` next to the media file; Jellyfin picks both up on the
@@ -103,7 +116,11 @@ refresh that follows.
 2. Chinese subtitle: the same endpoint with `language=<source>` and **`target_language=zh`**;
    `tinyasr-server` transcribes the audio and translates the cues through its LLM, keeping the
    original timings.
-3. Unchanged upstream rules: a non-English target still requires English audio (tagged `en`, or
+3. Untagged audio: the plugin sends a 30-second probe to `POST /v1/audio/transcriptions` with
+   `response_format=verbose_json` and no `language`; tinyasr-server answers with the detected
+   `language` (plain ISO code, e.g. `zh`, `ja`). The original subtitle is named after that
+   detected language (`.xx.WhisperSubs.srt`).
+4. Unchanged upstream rules: a non-English target still requires English audio (tagged `en`, or
    an untagged audio probe that returns `en`); Canary-only targets (`nl`, `de`, …) are still
    rejected on `OpenAI-compatible` rows; English translation still uses
    `POST /v1/audio/translations` (tinyasr-server also implements it for any language, and skips
