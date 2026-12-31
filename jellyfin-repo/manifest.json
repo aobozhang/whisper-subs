@@ -8,12 +8,12 @@
     "category": "Subtitles",
     "versions": [
       {
-        "version": "4.19.1.0",
-        "changelog": "Fork: worker-based language detection for untagged audio (verbose_json); Chinese quick-start guide on the settings page; zh worker translation target via target_language; Jellyfin 12.4 packaging",
+        "version": "4.19.2.0",
+        "changelog": "Fork: worker-only zh translates any source language (source track + language passed to worker); audio over 7200s split into hourly chunks; zh allowed on OpenAI-compatible worker rows; Jellyfin 12.4 packaging",
         "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://github.com/aobozhang/whisper-subs/releases/download/v4.19.1.0-zh.2/WhisperSubs-4.19.1.0-zh.2.zip",
-        "checksum": "5e1f91417c734b4f2a6cf65a525646ea",
-        "timestamp": "2026-12-29T12:00:00Z"
+        "sourceUrl": "https://github.com/aobozhang/whisper-subs/releases/download/v4.19.2.0-zh.3/WhisperSubs-4.19.2.0-zh.3.zip",
+        "checksum": "91fa0d007f3e1ca6df7c7696127c7925",
+        "timestamp": "2026-12-31T10:00:00Z"
       }
     ]
   }

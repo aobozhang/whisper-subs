@@ -48,7 +48,7 @@ dotnet test WhisperSubs.Tests/WhisperSubs.Tests.csproj
 ```
 
 All tests pass (8 new in `WhisperSubs.Tests/WorkerOnlyTargetTests.cs`). The built
-`WhisperSubs.dll` (4.19.1.0) loads in Jellyfin 12.4.0 with a folder `meta.json` carrying
+`WhisperSubs.dll` (4.19.2.0) loads in Jellyfin 12.4.0 with a folder `meta.json` carrying
 `targetAbi: 12.4.0.0`.
 
 ## License

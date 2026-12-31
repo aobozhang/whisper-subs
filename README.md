@@ -63,12 +63,12 @@ other languages download once on first use.
    https://raw.githubusercontent.com/aobozhang/whisper-subs/main/jellyfin-repo/manifest.json
    ```
 2. **Catalog → WhisperSubs → Install**, then restart Jellyfin. The log shows
-   `Loaded plugin: "WhisperSubs" "4.19.1.0"`.
+   `Loaded plugin: "WhisperSubs" "4.19.2.0"`.
 
 **Option B — manual install:**
 
-1. Download `WhisperSubs-4.19.1.0-zh.2.zip` from the
-   [release page](https://github.com/aobozhang/whisper-subs/releases/tag/v4.19.1.0-zh.2).
+1. Download `WhisperSubs-4.19.2.0-zh.3.zip` from the
+   [release page](https://github.com/aobozhang/whisper-subs/releases/tag/v4.19.2.0-zh.3).
 2. Extract `WhisperSubs.dll` and `meta.json` into `<jellyfin config>/plugins/WhisperSubs/`
    (Docker: `/config/plugins/WhisperSubs/`; Linux package: `/var/lib/jellyfin/plugins/WhisperSubs/`).
 3. Restart Jellyfin.
