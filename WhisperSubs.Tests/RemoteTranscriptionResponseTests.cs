@@ -696,4 +696,15 @@ public class RemoteTranscriptionResponseTests
             Assert.DoesNotContain("timestamp_granularities[]", r.Fields.Keys));
         Assert.Contains("verbose_json", handler.Requests.Select(r => r.Fields["response_format"]));
     }
+
+    [Fact]
+    public void PlanChunks_SplitsOverLimitAudioIntoHourPieces()
+    {
+        var chunks = RemoteWhisperProvider.PlanChunks(7742);
+        Assert.Equal(3, chunks.Count);
+        Assert.Equal((0.0, 3600.0), chunks[0]);
+        Assert.Equal((3600.0, 3600.0), chunks[1]);
+        Assert.Equal((7200.0, 542.0), chunks[2]);
+        Assert.Empty(RemoteWhisperProvider.PlanChunks(0));
+    }
 }

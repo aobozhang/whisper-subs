@@ -165,6 +165,12 @@ namespace WhisperSubs.Providers
         private string? _transcriptionResponseFormat;
         private string? _translationResponseFormat;
 
+        /// <summary>Longest audio one upload may carry: tinyasr-server rejects anything over 7200 s.</summary>
+        internal const double MaxSingleRequestSeconds = 7200;
+
+        /// <summary>Length of each piece long audio is cut into, comfortably under the server's cap.</summary>
+        internal const double ChunkSeconds = 3600;
+
         public string Name => "RemoteWhisper";
 
         /// <summary>
@@ -243,6 +249,67 @@ namespace WhisperSubs.Providers
             }
 
             var canaryTarget = CanaryTargetOrNull(translate, targetLanguage);
+            double audioSeconds;
+            try
+            {
+                audioSeconds = WavSlice.DurationSecondsOfFile(audioPath);
+            }
+            catch (InvalidDataException)
+            {
+                audioSeconds = 0;
+            }
+            if (audioSeconds <= MaxSingleRequestSeconds)
+            {
+                return await TranscribeSingleAsync(audioPath, language, translate, canaryTarget, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            // tinyasr-server rejects anything over 7200 s in one upload and holds the decoded file in
+            // memory; cut longer WAVs into hour pieces, transcribe each, and merge with absolute times
+            // and running cue numbers.
+            _logger.LogInformation(
+                "Audio is {Seconds:F0}s long (over the {Limit:F0}s per-request limit); splitting into {Chunk:F0}s chunks",
+                audioSeconds, MaxSingleRequestSeconds, ChunkSeconds);
+            var merged = new StringBuilder();
+            var nextIndex = 1;
+            var splitDir = Path.Combine(Path.GetTempPath(), "whispersubs-split-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(splitDir);
+            try
+            {
+                foreach (var (start, length) in PlanChunks(audioSeconds))
+                {
+                    var partPath = Path.Combine(splitDir, $"part-{(int)(start / ChunkSeconds)}.wav");
+                    if (WavSlice.CopyFile(audioPath, partPath, start, length) <= 0) break;
+                    var part = await TranscribeSingleAsync(partPath, language, translate, canaryTarget, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(part)) continue;
+                    if (merged.Length > 0) merged.Append('\n');
+                    merged.Append(WhisperProvider.OffsetSrt(part, start, nextIndex));
+                    nextIndex += WhisperProvider.CountSrtEntries(part);
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(splitDir, recursive: true); } catch { /* best-effort temp cleanup */ }
+            }
+            return merged.ToString();
+        }
+
+        /// <summary>The (start, length) of each piece of a recording cut at <see cref="ChunkSeconds"/>. Pure.</summary>
+        internal static List<(double Start, double Length)> PlanChunks(double audioSeconds)
+        {
+            var chunks = new List<(double, double)>();
+            for (var start = 0.0; start < audioSeconds; start += ChunkSeconds)
+            {
+                chunks.Add((start, Math.Min(ChunkSeconds, audioSeconds - start)));
+            }
+            return chunks;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "HTTP I/O; the pure deadline policy is tested in TranscriptionTimeoutTests")]
+        private async Task<string> TranscribeSingleAsync(
+            string audioPath, string language, bool translate, string? canaryTarget, CancellationToken cancellationToken)
+        {
             var endpoint = _apiUrl + BuildTranscriptionRequest(_dialect, _model, "srt", language, translate, canaryTarget).Path;
 
             // SanitizeEndpoint, not the raw endpoint: an admin may legitimately paste a key into the URL
