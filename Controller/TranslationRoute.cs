@@ -15,7 +15,8 @@ namespace WhisperSubs.Controller
 
         /// <summary>
         /// An OpenAI-dialect worker that accepts a <c>target_language</c> form field (the whisper-server
-        /// fork with LLM translation), used for worker-only targets such as Chinese.
+        /// fork with LLM translation), used for worker-only targets such as Chinese. Unlike Canary, this
+        /// route translates any source language.
         /// </summary>
         WorkerTarget,
 
@@ -73,9 +74,10 @@ namespace WhisperSubs.Controller
     /// <c>targetLanguage</c>? Whisper translates only into English. Canary translates English
     /// audio into 24 European languages and has no direct path between two non-English languages
     /// (a spike got code-mixed or dropped cues with exit code 0), so a non-English or unknown source is
-    /// skipped, a missing engine fails the target, and an invalid target is Unsupported. This is the only
-    /// guard against that silent failure, so callers must consult it before any process is spawned, and
-    /// must never write a file for any route other than Whisper or Canary.
+    /// skipped for those targets. Worker-only targets (such as Chinese) go to an OpenAI-dialect worker's
+    /// LLM translation, which accepts any source language. A missing engine fails the target, and an
+    /// invalid target is Unsupported. Callers must consult this before any process is spawned, and must
+    /// never write a file for any route other than Whisper, Canary or WorkerTarget.
     /// </summary>
     public static class TranslationRoute
     {
@@ -107,6 +109,20 @@ namespace WhisperSubs.Controller
                     $"'{target}' is not a language this plugin can translate into. Supported targets are English and the translation targets on the settings page.");
             }
 
+            // LLM-backed worker translation takes any source language, so it does not need English audio.
+            if (workerOnly)
+            {
+                if (!canaryAvailable)
+                {
+                    return new(TranslationEngine.EngineMissing,
+                        $"A '{target}' subtitle needs a worker row that lists '{target}' under Translation targets.");
+                }
+                var from = source.Length == 0 || string.Equals(source, "auto", StringComparison.OrdinalIgnoreCase)
+                    ? "The audio"
+                    : $"The '{source}' audio";
+                return new(TranslationEngine.WorkerTarget, $"{from} translated into '{target}' by a remote worker.");
+            }
+
             if (source.Length == 0 || string.Equals(source, "auto", StringComparison.OrdinalIgnoreCase))
             {
                 return new(TranslationEngine.SkipSourceNotEnglish,
@@ -121,11 +137,6 @@ namespace WhisperSubs.Controller
 
             if (!canaryAvailable)
             {
-                if (workerOnly)
-                {
-                    return new(TranslationEngine.EngineMissing,
-                        $"A '{target}' subtitle needs a worker row that lists '{target}' under Translation targets.");
-                }
                 return new(TranslationEngine.EngineMissing, localCanary switch
                 {
                     LocalCanaryState.LocalWorkerOff =>
@@ -141,9 +152,7 @@ namespace WhisperSubs.Controller
                 });
             }
 
-            return workerOnly
-                ? new(TranslationEngine.WorkerTarget, $"English audio translated into '{target}' by a remote worker.")
-                : new(TranslationEngine.Canary, $"English audio translated into '{target}' by Canary.");
+            return new(TranslationEngine.Canary, $"English audio translated into '{target}' by Canary.");
         }
 
         /// <summary>

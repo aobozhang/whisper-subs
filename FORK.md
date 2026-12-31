@@ -17,8 +17,9 @@ This fork adds a "worker-only" target list (`Setup/CanaryCatalog.cs`) containing
 - For a non-English target on an OpenAI-dialect worker, `RemoteWhisperProvider` now calls
   `POST /v1/audio/transcriptions` with fields `model`, `response_format`, `language=<source>`
   and **`target_language=<target>`** instead of `/v1/audio/translations`.
-- Routing (`Controller/TranslationRoute.cs`) adds `TranslationEngine.WorkerTarget`; an English
-  audio source is still required (same rule as the Canary targets).
+- Routing (`Controller/TranslationRoute.cs`) adds `TranslationEngine.WorkerTarget`; it accepts any
+  source language (the LLM translates from whatever the audio is), while Canary targets still
+  require English audio.
 - Canary-only targets (`nl`, `de`, …) on an OpenAI-dialect row are still rejected, and the local
   Canary / Qwen3 aligner behaviour is unchanged.
 - **Language detection without local Whisper:** for titles with no usable audio-language tag the

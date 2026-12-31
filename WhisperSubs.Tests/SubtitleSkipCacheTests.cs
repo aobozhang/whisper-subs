@@ -261,13 +261,26 @@ public class SubtitleSkipCacheTests
         Assert.True(TranslationDone(true, new[] { "bg" }, new string?[] { "eng", "bul" }));
     }
 
-    // Non-English or untagged audio skips every target, so the targets never hold such a title back.
+    // Non-English audio skips Canary targets, so those never hold such a title back.
     [Theory]
     [InlineData("spa")]
     [InlineData("fr")]
     public void TranslationComplete_TaggedNonEnglishAudio_IsCompleteForTargets(string? audio)
     {
         Assert.True(TranslationDone(true, new[] { "nl", "de" }, new[] { audio }));
+    }
+
+    // A servable worker-only target translates any source language, so a non-English title still
+    // needs it (and is dispatched by the sweep), while unserved targets are still ignored.
+    [Theory]
+    [InlineData("spa")]
+    [InlineData("jpn")]
+    public void TranslationComplete_TaggedNonEnglishAudio_NeedsAServableWorkerOnlyTarget(string? audio)
+    {
+        Assert.False(TranslationDone(true, new[] { "zh" }, new[] { audio }));
+        Assert.True(TranslationDone(true, new[] { "zh" }, new[] { audio }, owned: t => t == "zh"));
+        Assert.True(TranslationDone(true, new[] { "zh" }, new[] { audio }, engine: _ => false));
+        Assert.True(TranslationDone(true, new[] { "nl" }, new[] { audio }));
     }
 
     // Untagged audio ("und", blank or no track tags) is decided by the pass's remembered probe.

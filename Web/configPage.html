@@ -3542,7 +3542,7 @@
                     row.appendChild(WhisperSubsConfig._workerField(
                         'Translation targets', 'text', 'wkTargets', { placeholder: 'en', maxlength: '256', spellcheck: 'false' },
                         targetsValue,
-                        'Comma-separated language codes this worker translates into. en is Whisper translation. Canary codes (nl, de, fr, ...) need the CrispASR dialect. Leave blank for a transcribe-only worker.'));
+                        'Comma-separated language codes this worker translates into. en is Whisper translation. zh works on an OpenAI-compatible worker that accepts target_language. Canary codes (nl, de, fr, ...) need the CrispASR dialect. Leave blank for a transcribe-only worker.'));
                     row.appendChild(WhisperSubsConfig._workerCheckbox('wkEnabled', 'Enabled', w.Enabled !== false));
 
                     // Re-check for duplicate endpoints whenever this row's URL or Enabled state changes.
@@ -3690,12 +3690,15 @@
                 },
 
                 // Mirrors WorkerConfigValidation's target rules so a bad row is caught before saving: every
-                // code must be en or a Canary target, and only a CrispASR row may list a Canary target. The
+                // code must be en or a Canary target, and only a CrispASR row may list a Canary target.
+                // Worker-only targets (zh) work on an OpenAI-compatible row through target_language. The
                 // catalog comes from the CrispASR status call; when it has not loaded, only the dialect rule
                 // is checked and the server drops unknown codes when it builds the pool.
                 validateWorkerTargets: function (workers) {
+                    // Keep in sync with CanaryCatalog.WorkerOnlyTargets.
+                    var workerOnly = ['zh'];
                     var known = WhisperSubsConfig._crispasrTargets
-                        ? ['en'].concat(WhisperSubsConfig._crispasrTargets.map(function (t) { return t.Code; }))
+                        ? ['en'].concat(workerOnly, WhisperSubsConfig._crispasrTargets.map(function (t) { return t.Code; }))
                         : null;
                     for (var i = 0; i < workers.length; i++) {
                         var w = workers[i];
@@ -3717,8 +3720,8 @@
                         if (badLanguages.length) {
                             return label + ': ' + badLanguages.join(', ') + ' is not an ISO language code such as es or en.';
                         }
-                        if (w.Dialect !== 'crispasr' && w.TranslateTargets.some(function (c) { return c !== 'en'; })) {
-                            return label + ': only a CrispASR server can translate into languages other than en. Set the dialect to CrispASR server or keep only en.';
+                        if (w.Dialect !== 'crispasr' && w.TranslateTargets.some(function (c) { return c !== 'en' && workerOnly.indexOf(c) < 0; })) {
+                            return label + ': only a CrispASR server can translate into languages other than en. Set the dialect to CrispASR server or keep only en (and worker-only targets such as zh).';
                         }
                     }
                     return null;

@@ -105,9 +105,9 @@ The settings page also shows this checklist in Chinese under **快速指引：�
 - Set the schedule: **Dashboard → Scheduled Tasks → *WhisperSubs: Generate Subtitles*** (ships
   with a daily 02:00 trigger plus a startup trigger; adjust to taste, e.g. daily at 03:00).
 
-For English audio the sweep writes `Movie.en.WhisperSubs.srt` and
-`Movie.zh.WhisperSubs.translated.srt` next to the media file; Jellyfin picks both up on the
-refresh that follows.
+The sweep writes `Movie.zh.WhisperSubs.translated.srt` next to the media file for any source
+language (plus `Movie.en.WhisperSubs.srt` and the original-language subtitle where applicable);
+Jellyfin picks them up on the refresh that follows.
 
 ### How the Chinese pass works
 
@@ -120,9 +120,10 @@ refresh that follows.
    `response_format=verbose_json` and no `language`; tinyasr-server answers with the detected
    `language` (plain ISO code, e.g. `zh`, `ja`). The original subtitle is named after that
    detected language (`.xx.WhisperSubs.srt`).
-4. Unchanged upstream rules: a non-English target still requires English audio (tagged `en`, or
-   an untagged audio probe that returns `en`); Canary-only targets (`nl`, `de`, …) are still
-   rejected on `OpenAI-compatible` rows; English translation still uses
+4. A worker-only target such as `zh` translates any source language (tagged, probed, or left
+   `auto` for the server to detect); the source audio track is selected by that language. Canary
+   targets (`nl`, `de`, …) still require English audio and are still rejected on
+   `OpenAI-compatible` rows. English translation still uses
    `POST /v1/audio/translations` (tinyasr-server also implements it for any language, and skips
    the LLM when the audio is already English).
 

@@ -592,10 +592,11 @@ namespace WhisperSubs.Controller
         /// subtitle in that language or a usable subtitle in it (a target its audio is already in counts as
         /// done). Whether the audio is English is <see cref="ClassifyTargetAudio"/>, the rule the pass uses:
         /// the tags first, then <paramref name="cachedProbe"/> (the pass's whisper probe, remembered in
-        /// <see cref="AudioProbeCache"/>) for untagged audio. Audio that is not English is complete for the
-        /// targets, because the pass skips them. English audio, and untagged audio no probe has classified
-        /// yet, is complete only when every servable target is present; for the untagged case that sends the
-        /// title to the pass once, which probes it and caches the result. A target no engine can
+        /// <see cref="AudioProbeCache"/>) for untagged audio. Audio that is not English is complete for
+        /// Canary targets (the pass skips them) but still incomplete for servable worker-only targets
+        /// (the pass translates those from any source). English audio, and untagged audio no probe has
+        /// classified yet, is complete only when every servable target is present; for the untagged case
+        /// that sends the title to the pass once, which probes it and caches the result. A target no engine can
         /// serve (<paramref name="engineAvailable"/> false) does not count either: the sweep could not
         /// produce it, so holding titles back for it would only re-run them every sweep. The sweep warns
         /// about such targets once per run (<see cref="WarnUnservedTargets"/>).
@@ -619,11 +620,13 @@ namespace WhisperSubs.Controller
                 var code = SubtitleInventory.NormalizeLang(language);
                 if (code != null) audio.Add(code);
             }
-            if (ClassifyTargetAudio(tags, cachedProbe) == TargetAudioVerdict.NotEnglish) return true;
+            var notEnglish = ClassifyTargetAudio(tags, cachedProbe) == TargetAudioVerdict.NotEnglish;
 
             foreach (var target in targets)
             {
                 if (!engineAvailable(target)) continue;
+                // Only Canary targets are limited to English audio; worker-only targets translate any source.
+                if (notEnglish && !CanaryCatalog.IsWorkerOnlyTarget(target)) continue;
                 if (audio.Contains(target) || hasOwnedTranslation(target) || hasUsableSubtitle(target)) continue;
                 return false;
             }
@@ -1346,11 +1349,11 @@ namespace WhisperSubs.Controller
         /// Produces one translated subtitle per non-English target in <paramref name="targets"/> (the English
         /// one is <see cref="GenerateTranslatedSubtitleAsync"/>): the nightly list for a generate job, or the
         /// one target of a translate job (<paramref name="explicitRequest"/>, where audio that is not English
-        /// fails the target instead of skipping it). Returns nothing, and touches nothing, when
+        /// fails a Canary target instead of skipping it). Returns nothing, and touches nothing, when
         /// there are no targets. Each target is planned by the pure
         /// <see cref="PlanTranslationTargets"/>: skipped when already satisfied, failed with the route's
-        /// reason when no engine can honour it (no file is written), otherwise run through Canary on
-        /// the English audio track. The audio is extracted once and shared by every Canary target.
+        /// reason when no engine can honour it (no file is written), otherwise run through Canary or a
+        /// worker-only target engine. The source audio is extracted once and shared by every target.
         /// </summary>
         [ExcludeFromCodeCoverage(Justification = "Orchestrates FFmpeg + crispasr processes for translation")]
         private async Task<List<(GenerationOutcome Outcome, Exception? Error)>> GenerateTargetTranslationsAsync(
@@ -1404,10 +1407,11 @@ namespace WhisperSubs.Controller
             }
 
             engines ??= new LocalTargetEngines(config, _logger);
+            var sourceLanguage = ResolveTranslationSource(audioTags, probe.Result);
             var plans = PlanTranslationTargets(
                 targets,
                 AudioLanguagesForTargets(audioTags, probe.Result),
-                ResolveTranslationSource(audioTags, probe.Result),
+                sourceLanguage,
                 engines.CanServe,
                 HasOwned,
                 HasUsable,
@@ -1422,11 +1426,11 @@ namespace WhisperSubs.Controller
                 skipUnserved: engines.SkipUnservedTargets,
                 failSourceNotEnglish: explicitRequest);
 
-            // englishAudioPath is set only once a complete extraction exists, so every target reuses it.
+            // sourceAudioPath is set only once a complete extraction exists, so every target reuses it.
             // tempAudioPath is named before FFmpeg starts, so the finally below also deletes a partial
             // file left by a cancel (PauseOnPlayback) or a failure mid-extraction. No unit test: the leak
             // lives in this FFmpeg orchestration, which has no pure seam.
-            string? englishAudioPath = null;
+            string? sourceAudioPath = null;
             string? tempAudioPath = null;
             double effectiveAudioOffset = 0;
             try
@@ -1449,7 +1453,7 @@ namespace WhisperSubs.Controller
 
                     try
                     {
-                        if ((await TryReuseAsync(item, mediaPath, new SameCut(template, label, plan.Target, "translated", "en"),
+                        if ((await TryReuseAsync(item, mediaPath, new SameCut(template, label, plan.Target, "translated", sourceLanguage),
                             force, cancellationToken)).Outcome is { } reused)
                         {
                             results.Add((reused, null));
@@ -1460,12 +1464,12 @@ namespace WhisperSubs.Controller
                         // costs no extraction. Released at the end of this block.
                         using var engine = await engines.AcquireAsync(plan.Target, item.Name ?? string.Empty, cancellationToken);
 
-                        if (englishAudioPath == null)
+                        if (sourceAudioPath == null)
                         {
-                            // A Canary route means the audio is English. Pick the English-tagged track when
-                            // there is one; English known only from the probe has no tag to match, so it
-                            // takes the default track, which is what an "en" lookup fell back to anyway.
-                            var streamLanguage = HasEnglishAudioTag(audioTags) ? "en" : "auto";
+                            // Match the track to the source language the router chose (English for Canary,
+                            // the detected/tagged language for a worker target); unknown language takes
+                            // the default track.
+                            var streamLanguage = sourceLanguage;
                             var audioStreamIndex = await ResolveAudioStreamIndexAsync(mediaPath, streamLanguage, cancellationToken);
                             var audioStartTime = audioStreamIndex >= 0 && config.CompensateAudioOffset
                                 ? await GetAudioStartTimeAsync(mediaPath, audioStreamIndex, cancellationToken)
@@ -1474,12 +1478,12 @@ namespace WhisperSubs.Controller
                             tempAudioPath ??= Path.Combine(Path.GetTempPath(), $"{item.Id}_{Guid.NewGuid()}_canary.wav");
                             SubtitleQueueService.Instance.ReportPhase("Extracting audio (translation)");
                             await ExtractAudioForTranscriptionAsync(mediaPath, tempAudioPath, streamLanguage, cancellationToken, audioStreamIndex: audioStreamIndex);
-                            englishAudioPath = tempAudioPath;
+                            sourceAudioPath = tempAudioPath;
                         }
 
                         _logger.LogInformation("Generating {Target} translation for {ItemName} on {Worker}", plan.Target, item.Name, engine.WorkerName);
                         SubtitleQueueService.Instance.ReportPhase($"Translating to {plan.Target}");
-                        var srtContent = await engine.Provider.TranscribeAsync(englishAudioPath, "en", cancellationToken, translate: true, targetLanguage: plan.Target);
+                        var srtContent = await engine.Provider.TranscribeAsync(sourceAudioPath, sourceLanguage, cancellationToken, translate: true, targetLanguage: plan.Target);
                         // The shared process runner returns a partial SRT on cancel, because whisper-cli's
                         // resume path wants it. Canary has no resume: a partial file saved here would count
                         // as an owned translation forever (PlanTranslationTargets skips owned files even
@@ -1493,7 +1497,7 @@ namespace WhisperSubs.Controller
                         srtContent = await ApplyTimingCorrectionsAsync(
                             srtContent,
                             mediaPath,
-                            englishAudioPath,
+                            sourceAudioPath,
                             isResume: false,
                             requiresOptIn: engine.Provider.RequiresSpeechAlignmentOptIn,
                             effectiveAudioOffset: effectiveAudioOffset,
